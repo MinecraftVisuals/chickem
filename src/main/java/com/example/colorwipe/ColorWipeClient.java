@@ -28,12 +28,17 @@ public class ColorWipeClient implements ClientModInitializer {
     private static final int RADIUS = 30;
     private static final int ROLL_TICKS = 40;
     private static final int COUNTDOWN_TICKS = 200; // 10 seconds
+    private static final int AUTO_TICKS = 1200; // 1 minute
     private static final int BLOCKS_PER_TICK = 60000;
     private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE
             | Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS;
 
     private final Random random = new Random();
-    private KeyMapping key;
+    KeyMapping menuKey;
+    KeyMapping rollKey;
+    boolean autoMode;
+    boolean autoOn;
+    private int autoTimer;
     private int timer = -1;
     private WipeColor color;
 
@@ -44,8 +49,10 @@ public class ColorWipeClient implements ClientModInitializer {
     public void onInitializeClient() {
         KeyMapping.Category category = KeyMapping.Category.register(
                 Identifier.fromNamespaceAndPath("colorwipe", "main"));
-        key = KeyBindingHelper.registerKeyBinding(new KeyMapping(
-                "key.colorwipe.roll", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, category));
+        menuKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.colorwipe.menu", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_MINUS, category));
+        rollKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+                "key.colorwipe.roll", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_EQUAL, category));
 
         ClientTickEvents.END_CLIENT_TICK.register(this::clientTick);
         ServerTickEvents.END_SERVER_TICK.register(server -> {
@@ -54,18 +61,39 @@ public class ColorWipeClient implements ClientModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> wipe = null);
     }
 
+    void toggleMode() {
+        autoMode = !autoMode;
+        autoOn = false;
+        timer = -1;
+    }
+
+    void toggleAuto() {
+        autoOn = !autoOn;
+        autoTimer = 0;
+        if (!autoOn) timer = -1;
+    }
+
     private void clientTick(Minecraft mc) {
         IntegratedServer server = mc.getSingleplayerServer();
-        if (server == null || mc.player == null) {
+        if (server == null) {
             timer = -1;
-            while (key.consumeClick()) {}
-            return;
+            autoOn = false;
         }
+        if (server == null || mc.player == null) return;
 
-        while (key.consumeClick()) {
+        while (menuKey.consumeClick()) {
+            mc.setScreen(new ColorWipeScreen(this));
+        }
+        while (rollKey.consumeClick()) {
+            if (!autoMode && timer < 0) timer = 0;
+        }
+        if (mc.isPaused()) return;
+
+        if (autoOn && mc.player.isAlive() && ++autoTimer >= AUTO_TICKS) {
+            autoTimer = 0;
             if (timer < 0) timer = 0;
         }
-        if (timer < 0 || mc.isPaused()) return;
+        if (timer < 0) return;
 
         if (timer < ROLL_TICKS && timer % 4 == 0) {
             WipeColor next;
